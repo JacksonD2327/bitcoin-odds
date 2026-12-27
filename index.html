@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Bitcoin up or down odds</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#0b0b0c,#f1f1f2);--dim:light-dark(#55585e,#a3a6ad);--line:light-dark(#c9cbd0,#33353a);--up:#ff4f00;--down:light-dark(#0b0b0c,#d5d7db);--downink:light-dark(#fff,#0b0b0c);--uptext:light-dark(#b83800,#ff7a3d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main,footer{max-width:1320px;margin:auto;padding:20px}
+header{display:flex;flex-wrap:wrap;gap:8px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:500;margin:0;letter-spacing:-.02em}
+h2{font-size:20px;font-weight:600;margin:0}h3{font-size:15px;font-weight:600;margin:28px 0 6px}
+p{margin:0}.dim{color:var(--dim);font-size:14px}.spot b{font-size:24px;font-weight:500}
+#err{background:var(--up);color:#0b0b0c;padding:12px 20px;font-weight:500}#err:empty{display:none}
+main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;padding-top:4px}
+section{border-top:3px solid var(--ink);padding-top:12px}
+.top{display:flex;justify-content:space-between;align-items:baseline}.clock{font-size:20px;font-weight:500}
+.odds{display:flex;justify-content:space-between;align-items:end;margin-top:14px;line-height:1}
+.odds strong{display:block;font-weight:500;letter-spacing:-.04em;margin-top:6px;font-size:clamp(44px,5.6vw,76px)}
+.odds div:last-child{text-align:right}.odds div:last-child strong{font-size:clamp(30px,3.4vw,46px)}
+.bar{display:flex;background:var(--down);overflow:hidden}.bar i{background:var(--up);transition:width .3s}.bar.none{background:var(--line)}
+.live .bar{height:26px;margin:14px 0 12px}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0;font-size:15px}dt{color:var(--dim)}dd{margin:0;text-align:right}
+.res{display:flex;gap:4px}.res a,.res span{flex:1;height:30px;display:grid;place-items:center;font-size:13px;font-weight:600;text-decoration:none;background:var(--line);color:var(--ink)}
+.res .U{background:var(--up);color:#0b0b0c}.res .D{background:var(--down);color:var(--downink)}
+.row{display:grid;grid-template-columns:132px minmax(24px,1fr) 40px 88px;gap:8px;align-items:center;min-height:44px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;font-size:14px}
+a.row:hover{background:var(--line)}.row .bar{height:10px}.row b{font-weight:600;text-align:right}.row span:last-child{text-align:right;color:var(--dim)}
+.head{min-height:30px;color:var(--dim);font-size:13px}.head span{text-align:left}.head span:nth-child(3){text-align:right}
+.day{font-size:13px;font-weight:600;padding:12px 0 4px}
+button{font:500 15px Geist,system-ui,sans-serif;min-height:44px;width:100%;margin-top:12px;background:none;color:inherit;border:1px solid var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px solid var(--up);outline-offset:2px}
+.live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
+@media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style></head><body>
+<div id="err" role="alert"></div>
+<header><div><h1>Bitcoin up or down odds</h1><p class="dim" id="status">Loading markets…</p></div>
+<p class="spot"><b id="spot">–</b><br><span class="dim">BTC-USD on Coinbase, for reference</span></p></header>
+<main id="main"></main>
+<footer><p class="dim">Odds are the midpoint of the best bid and ask on Polymarket’s order book. “Buy” prices are the current asks, in cents per $1 payout, before fees. When only one side of the book has orders, the odds show that side’s price. Markets settle on Chainlink’s 60-second average BTC/USD price, so Coinbase can differ slightly. A tie settles Up. Times are in your time zone.</p></footer>
+<script>
+{
+const GAMMA='https://gamma-api.polymarket.com/events/keyset', PRICES='https://clob.polymarket.com/prices', SPOT='https://api.exchange.coinbase.com/products/BTC-USD/ticker';
+const FRAMES=[
+  {key:'5m',name:'5 minutes',series:10684,sec:300},
+  {key:'15m',name:'15 minutes',series:10192,sec:900},
+  {key:'1h',name:'1 hour',series:10114,sec:3600}];
+const SHOWN=12, RESULTS=10, BATCH=100;
+const now=()=>Date.now()/1000, $=(s,r=document)=>r.querySelector(s);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const setText=(e,t)=>{if(e.textContent!==t)e.textContent=t};
+const time=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+// "3:30 – 3:35 PM": drop the first AM/PM when both match
+const span=(a,b)=>{const x=time(a),y=time(b),s=/\s?[AP]M$/i,m=x.match(s);return (m&&y.endsWith(m[0])?x.replace(s,''):x)+'–'+y};
+const day=t=>new Date(t*1000).toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'});
+const usd=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const cents=p=>p==null?'–':(+(p*100).toFixed(1))+'¢';
+const pct=p=>p==null?'–':p>0&&p<.01?'<1%':p>.99&&p<1?'>99%':Math.round(p*100)+'%';
+const pctDown=p=>p==null?'–':p>0&&p<.01?'>99%':p>.99&&p<1?'<1%':100-Math.round(p*100)+'%'; // always adds up to 100 with pct
+const markets=new Map(), quotes=new Map(); // slug -> market, Up token -> {bid,ask}
+let spot=null, lastOdds=0;
+const problems={};
+
+async function get(url,opt={}){
+  const r=await fetch(url,{...opt,signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error(new URL(url).host+' answered '+r.status);
+  return r.json();
+}
+const iso=t=>new Date(Math.floor(t/60)*60000).toISOString().slice(0,19)+'Z';
+
+function store(f,e){
+  const m=e.markets?.[0], start=+e.slug.split('-').pop(); if(!m||!start)return;
+  const names=JSON.parse(m.outcomes), i=names.indexOf('Up'), old=markets.get(e.slug); if(i<0)return;
+  const settled=e.closed?+JSON.parse(m.outcomePrices)[i]:null;
+  markets.set(e.slug,{slug:e.slug,frame:f.key,start,end:start+f.sec,token:JSON.parse(m.clobTokenIds)[i],
+    beat:e.eventMetadata?.priceToBeat??old?.beat??null,
+    result:settled===1?'U':settled===0?'D':old?.result??null});
+}
+async function list(f,all){
+  let cursor='';
+  do{
+    const d=await get(`${GAMMA}?series_id=${f.series}&closed=false&end_date_min=${iso(now())}&order=endDate&ascending=true&limit=${all?100:5}${cursor&&'&after_cursor='+encodeURIComponent(cursor)}`);
+    d.events.forEach(e=>store(f,e)); cursor=all?d.next_cursor||'':'';
+  }while(cursor);
+}
+async function results(f){
+  const d=await get(`${GAMMA}?series_id=${f.series}&closed=true&end_date_max=${iso(now()+60)}&order=endDate&ascending=false&limit=${RESULTS+2}`);
+  d.events.forEach(e=>store(f,e));
+}
+async function odds(list){ // the endpoint caps a request, and each market takes two entries
+  const parts=[];for(let i=0;i<list.length;i+=BATCH)parts.push(list.slice(i,i+BATCH));
+  await Promise.all(parts.map(oddsBatch));
+}
+async function oddsBatch(list){
+  const d=await get(PRICES,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(list.flatMap(m=>[{token_id:m.token,side:'BUY'},{token_id:m.token,side:'SELL'}]))});
+  const n=v=>+v>0&&+v<1?+v:null; // an empty side comes back missing, 0 or 1
+  for(const m of list)quotes.set(m.token,{bid:n(d[m.token]?.BUY),ask:n(d[m.token]?.SELL)});
+  lastOdds=now();
+}
+function chance(m){const q=m&&quotes.get(m.token);if(!q)return null;
+  return q.bid!=null&&q.ask!=null?(q.bid+q.ask)/2:q.bid??q.ask}
+const upcoming=f=>[...markets.values()].filter(m=>m.frame===f.key&&m.start>now()).sort((a,b)=>a.start-b.start);
+const live=f=>markets.get(`btc-updown-${f.key}-${Math.floor(now()/f.sec)*f.sec}`);
+const shown=f=>f.open?upcoming(f):upcoming(f).slice(0,SHOWN);
+
+for(const f of FRAMES){
+  const s=el('section'); f.rows=new Map(); f.open=false;
+  s.innerHTML=`<div class="top"><h2>${f.name}</h2><span class="clock"></span></div>
+  <div class="live"><p class="dim win"></p><div class="odds"><div>Up<strong class="u">–</strong></div><div>Down<strong class="d">–</strong></div></div>
+  <div class="bar none"><i></i></div>
+  <dl><dt>Buy Up / Down</dt><dd class="buy"></dd><dt>Price to beat</dt><dd class="beat"></dd><dt>Coinbase vs. that price</dt><dd class="gap"></dd></dl></div>
+  <h3>Last ${RESULTS} results, newest on the right</h3><div class="res"></div>
+  <h3 class="count">Coming up</h3><div class="row head"><span>Window</span><span>Odds of Up</span><span></span><span>Buy Up / Dn</span></div><div class="list"></div><button hidden></button>`;
+  $('button',s).onclick=()=>{f.open=!f.open;draw();loops.rows()};
+  f.el=s; $('#main').append(s);
+}
+function bar(b,p){b.classList.toggle('none',p==null);b.firstElementChild.style.width=(p??0)*100+'%'}
+const buy=m=>{const q=m&&quotes.get(m.token);return q?`${cents(q.ask)} / ${cents(q.bid==null?null:1-q.bid)}`:'– / –'};
+
+function row(m){
+  const a=el('a','row'),b=el('div','bar none');a.href='https://polymarket.com/event/'+encodeURIComponent(m.slug);a.target='_blank';a.rel='noopener';
+  b.append(el('i'));a.append(el('span','',span(m.start,m.end)),b,el('b'),el('span'));return a;
+}
+function drawFrame(f){
+  const m=live(f),p=chance(m),start=Math.floor(now()/f.sec)*f.sec,left=Math.max(0,Math.ceil(start+f.sec-now())),s=f.el;
+  setText($('.clock',s),`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} left`);
+  const w=$('.win',s),k=m?m.slug:'none'+start;
+  if(w.dataset.k!==k){w.dataset.k=k;w.textContent=(m?'Now: ':'No open market found for ')+span(start,start+f.sec)+' ';
+    if(m){const a=el('a','','Open market');a.href='https://polymarket.com/event/'+encodeURIComponent(m.slug);a.target='_blank';a.rel='noopener';w.append(a)}}
+  setText($('.u',s),pct(p));setText($('.d',s),pctDown(p));bar($('.live .bar',s),p);
+  setText($('.buy',s),buy(m));
+  setText($('.beat',s),m?.beat?usd(m.beat):'Not posted yet');
+  const g=m?.beat&&spot?spot-m.beat:null;
+  setText($('.gap',s),g==null?'–':(g>=0?'+':'−')+usd(Math.abs(g)));
+  // results: one cell per window, oldest first
+  const cells=[];for(let i=RESULTS;i>0;i--){const t=start-i*f.sec;cells.push([t,markets.get(`btc-updown-${f.key}-${t}`)?.result??null])}
+  const ck=JSON.stringify(cells);
+  if(f.ck!==ck){f.ck=ck;$('.res',s).replaceChildren(...cells.map(([t,r])=>{
+    const c=el('span',r||'',r==='U'?'Up':r==='D'?'Dn':'…');c.title=span(t,t+f.sec)+': '+(r==='U'?'Up':r==='D'?'Down':'waiting for result');return c}))}
+  const all=upcoming(f),ls=shown(f),key=ls.map(x=>x.slug).join();
+  if(f.key2!==key){f.key2=key;const out=[];let d=day(now());
+    for(const x of ls){const dd=day(x.start);if(dd!==d){d=dd;out.push(el('div','day',dd))}
+      if(!f.rows.has(x.slug))f.rows.set(x.slug,row(x));out.push(f.rows.get(x.slug))}
+    $('.list',s).replaceChildren(...out)}
+  for(const x of ls){const c=f.rows.get(x.slug).children,q=chance(x);bar(c[1],q);setText(c[2],pct(q));setText(c[3],buy(x))}
+  setText($('.count',s),all.length?`Coming up: ${all.length} open markets`:'Coming up');
+  const b=$('button',s);b.hidden=all.length<=SHOWN;setText(b,f.open?'Show fewer':`Show all ${all.length}`);
+}
+function draw(){
+  FRAMES.forEach(drawFrame);
+  setText($('#spot'),spot?usd(spot):'–');
+  const age=lastOdds?Math.round(now()-lastOdds):null;
+  setText($('#status'),age==null?'Loading markets…':age<8?'Live from Polymarket, updating every 2 seconds':`Odds last updated ${age} seconds ago`);
+  const e=Object.values(problems)[0];
+  setText($('#err'),e?`Can’t reach live data (${e}). Retrying. If this stays, open the file directly in your web browser.`:'');
+}
+// Each loop waits for its request before scheduling the next, backs off on errors, and rests while the tab is hidden.
+const loops={};
+function loop(name,ms,job){
+  let timer,fails=0,busy=false,again=false;
+  const run=async()=>{
+    if(busy){again=true;return} clearTimeout(timer);
+    if(!document.hidden){busy=true;
+      try{await job();fails=0;delete problems[name]}catch(e){fails++;if(fails>1||!lastOdds)problems[name]=e.name==='TimeoutError'?'timed out':e.message}
+      busy=false;draw()}
+    timer=setTimeout(run,again?0:ms*Math.min(8,2**fails));again=false};
+  loops[name]=run;return run();
+}
+const each=fn=>Promise.all(FRAMES.map(fn));
+addEventListener('visibilitychange',()=>{if(!document.hidden)Object.values(loops).forEach(r=>r())});
+setInterval(draw,1000);
+loop('spot',2000,async()=>{spot=+(await get(SPOT)).price});
+loop('results',60000,()=>each(results));
+loop('all',600000,()=>each(f=>list(f,true))).then(()=>{
+  loop('current',30000,()=>each(f=>list(f,false)));
+  loop('live',2000,()=>odds(FRAMES.flatMap(f=>[live(f),upcoming(f)[0]]).filter(Boolean)));
+  loop('rows',10000,()=>odds(FRAMES.flatMap(shown)));
+});
+setInterval(()=>{const t=now()-7200*6;for(const [k,m] of markets)if(m.end<t){markets.delete(k);quotes.delete(m.token);FRAMES.forEach(f=>f.rows.delete(k))}},600000);
+}
+</script></body></html>
