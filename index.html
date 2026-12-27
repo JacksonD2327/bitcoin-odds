@@ -34,7 +34,7 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 .cap{max-width:1320px;margin:auto;padding:0 20px 20px}.cap .dim{margin-top:4px;max-width:75ch}
 .checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 36px;margin-top:12px}
 .check{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;min-height:86px}
-.check b{font-weight:600}.check .side{font-size:15px}.check .max{font-size:30px;font-weight:500;line-height:1;text-align:right}.check .cost{font-size:14px;color:var(--dim);grid-column:1/-1}
+.check b{font-weight:600}.check .side{font-size:15px}.check .max{font-size:30px;font-weight:500;line-height:1;text-align:right}.check .max small{display:block;font-size:13px;font-weight:400;color:var(--dim);margin-top:4px}.check dl{grid-column:1/-1;margin:4px 0}.check .cost{font-size:14px;color:var(--dim);grid-column:1/-1}
 .check .cost.over{background:var(--ink);color:var(--bg);font-weight:600;padding:3px 8px;justify-self:start}
 .live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
 @media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.checks{grid-template-columns:minmax(0,1fr)}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
@@ -43,13 +43,14 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 <div id="err" role="alert"></div>
 <header><div><h1>Bitcoin up or down odds</h1><p class="dim" id="status">Loading markets…</p></div>
 <p class="spot"><b id="spot">–</b><br><span class="dim">BTC-USD on Coinbase, for reference</span></p></header>
-<div class="cap"><h2>Don’t overpay check</h2><p class="dim">The most to pay for the side that is ahead, per $1 payout. This is not a buy signal: a price under the limit has not been shown to make money.</p>
+<div class="cap"><h2>Don’t overpay check</h2><p class="dim">The most to pay for the side that is ahead, per $1 payout. This is not a buy signal: no price here has been shown to make money. When the estimated chance and the market disagree, the market has usually been closer.</p>
 <div class="checks" id="checks"></div>
 <p class="dim">For DraftKings the limit is a rough guess, and its target can differ by a dollar or two. Go by the target in the app you are using.</p></div>
 <main id="main"></main>
 <footer><p class="dim">Odds are the midpoint of the best bid and ask on Polymarket’s order book. “Buy” prices are the current asks, in cents per $1 payout, before fees. When only one side of the book has orders, the odds show that side’s price. Markets settle on Chainlink’s 60-second average BTC/USD price, so Coinbase can differ slightly. A tie settles Up. Times are in your time zone.</p>
 <p class="dim" style="margin-top:12px">“Ahead by” compares Coinbase now with Coinbase’s own 60-second average at the start of the market, or with the posted price to beat if that average can’t be loaded. It can be off by a few dollars. Polymarket can post its price to beat up to about 5 minutes late, so until then the page shows Coinbase’s average as an estimate.</p>
-<p class="dim" style="margin-top:12px">The limits come from Bitcoin prices from July to December 2026, less the Polymarket US app fee and a 1¢ cushion. Only certain times were tested, so between two of them the page uses the earlier one, which gives the lower limit. Leads under about $10 or over about $100 have no tested limit. When Bitcoin is moving more than usual, pay less.</p></footer>
+<p class="dim" style="margin-top:12px">The limits come from Bitcoin prices from July to December 2026, less the Polymarket US app fee and a 1¢ cushion. Only certain times were tested, so between two of them the page uses the earlier one, which gives the lower limit. Leads under about $10 or over about $100 have no tested limit. When Bitcoin is moving more than usual, pay less.</p>
+<p class="dim" style="margin-top:12px">“Estimated chance of winning” uses the lead, the time left and how much Bitcoin moved in the last hour. It was built on July to September 2026 prices. On October to December prices its average was usually within 2 points of the real result, for large leads too. It can still be wrong for any one market, and there is no estimate in the last minute. “Needed to break even” is the Polymarket price plus the Polymarket US app fee. The limit is for typical movement and does not adjust, so in quiet spells it can call a price too expensive even when the estimate is higher than break-even.</p></footer>
 <script>
 {
 const GAMMA='https://gamma-api.polymarket.com/events/keyset', PRICES='https://clob.polymarket.com/prices', SPOT='https://api.exchange.coinbase.com/products/BTC-USD/ticker';
@@ -63,6 +64,10 @@ const LIMITS={
   '15m':[[720,57,64,70],[480,61,69,79],[300,64,76,86],[120,78,89,96]],
   '1h':[[2700,52,58,63],[1800,55,60,71],[900,60,70,80],[300,68,82,92]]};
 const LEADS=[10,25,50,100], TESTED_AT=49300; // lead bands were set with Bitcoin near this price and scale with it
+// Chance the side ahead wins, fitted on Binance prices from July to September 2026 and checked on October to December.
+const FIT={scale:1.117,tail:.0492}, MIN_LEFT=60; // no estimate in the last minute, when the closing average is already being set
+const FEE=.11; // Polymarket US app: fee per contract = FEE × price × (1 − price)
+const CANDLES='https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60';
 const LAST=30, STALE=12; // seconds: no limit this close to the end; data older than this is not used in the check
 const TRADES='https://api.exchange.coinbase.com/products/BTC-USD/trades';
 const SHOWN=12, RESULTS=10, BATCH=100;
@@ -79,6 +84,7 @@ const pct=p=>p==null?'–':p>0&&p<.01?'<1%':p>.99&&p<1?'>99%':Math.round(p*100)+
 const pctDown=p=>p==null?'–':p>0&&p<.01?'>99%':p>.99&&p<1?'<1%':100-Math.round(p*100)+'%'; // always adds up to 100 with pct
 const markets=new Map(), quotes=new Map(); // slug -> market, Up token -> {bid,ask}
 const starts=new Map(); // window start -> Coinbase 60-second average just before it
+let swing=null, lastSwing=0; // how much Bitcoin has been moving: standard deviation of its log return over one second
 let spot=null, lastSpot=0, lastOdds=0;
 const problems={};
 
@@ -149,6 +155,27 @@ async function startPrices(){
 }
 // How far Coinbase is above (+) or below (−) the start of the market
 const lead=m=>{const from=m&&(starts.get(m.start)??m.beat);return from&&spot&&now()-lastSpot<STALE?spot-from:null};
+// Average of the last 15 and last 60 full minutes
+async function readSwing(){
+  const t=Math.floor(now()/60)*60, iso=x=>new Date(x*1000).toISOString();
+  const rows=(await get(`${CANDLES}&start=${iso(t-4200)}&end=${iso(t)}`)).filter(c=>c[0]<t).sort((a,b)=>a[0]-b[0]).slice(-61);
+  if(rows.length<61||rows[60][0]<t-180)throw Error('Coinbase price history is incomplete');
+  const sq=rows.slice(1).map((c,i)=>Math.log(c[4]/rows[i][4])**2), mean=a=>a.reduce((x,y)=>x+y,0)/a.length/60;
+  swing=Math.sqrt((mean(sq.slice(-15))+mean(sq))/2);lastSwing=now();
+}
+function normal(x){ // share of a bell curve below x, for x ≥ 0 (Abramowitz and Stegun 26.2.17)
+  const t=1/(1+.2316419*x);
+  return 1-Math.exp(-x*x/2)/Math.sqrt(2*Math.PI)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
+}
+function winChance(from,price,left,swing){
+  const z=FIT.scale*Math.abs(Math.log(price/from))/(swing*Math.sqrt(left-40)); // 40: the close is a 60-second average
+  return (1-FIT.tail)*normal(z)+FIT.tail*normal(z/4);
+}
+function estimate(gap,left){
+  if(!swing||now()-lastSwing>300||left<MIN_LEFT)return null;
+  const p=winChance(spot-gap,spot,left,swing);
+  return p>=.985?'Over 98%':Math.round(p*100)+'%';
+}
 // The most to pay for the side ahead: {max} in cents, or {why} there is no limit
 function limit(f,left,gap){
   const table=LIMITS[f.key], scale=spot/TESTED_AT, size=Math.abs(gap), edge=i=>'$'+Math.round(LEADS[i]*scale);
@@ -176,7 +203,8 @@ for(const f of FRAMES){
   $('button',s).onclick=()=>{f.open=!f.open;draw();loops.rows()};
   f.el=s; $('#main').append(s);
   f.check=el('div','check');
-  f.check.innerHTML=`<div><b>${f.name}</b> <span class="dim left"></span><div class="side"></div></div><div class="max"></div><div class="cost"></div>`;
+  f.check.innerHTML=`<div><b>${f.name}</b> <span class="dim left"></span><div class="side"></div></div><div class="max"><span class="cap-price"></span><small>most to pay</small></div>
+  <dl><dt>Estimated chance of winning</dt><dd class="est"></dd><dt class="even-label"></dt><dd class="even"></dd></dl><div class="cost"></div>`;
   $('#checks').append(f.check);
 }
 function bar(b,p){b.classList.toggle('none',p==null);b.firstElementChild.style.width=(p??0)*100+'%'}
@@ -190,12 +218,14 @@ function drawCheck(f,m,left,gap){
   const c=f.check, r=gap==null?null:limit(f,left,gap), side=gap>=0?'Up':'Down';
   setText($('.left',c),`${clock(left)} left`);
   setText($('.side',c),gap==null?'Waiting for prices':`${side} is ahead by ${usd(Math.abs(gap))}`);
-  setText($('.max',c),r?.max?r.max+'¢':'–');
+  setText($('.cap-price',c),r?.max?r.max+'¢':'–');
   const q=now()-lastOdds<STALE?quotes.get(m?.token):null, ask=!q?null:side==='Up'?q.ask:q.bid==null?null:1-q.bid;
   const over=!!r?.max&&ask!=null&&+(ask*100).toFixed(1)>r.max;
   $('.cost',c).classList.toggle('over',over);
-  setText($('.cost',c),!r?'No limit yet':!r.max?r.why:ask==null?`Most to pay for ${side}. No Polymarket price right now`
-    :over?`Over the limit: ${side} costs ${cents(ask)} on Polymarket`:`Most to pay for ${side}. It costs ${cents(ask)} on Polymarket`);
+  setText($('.est',c),gap==null?'–':estimate(gap,left)??'No estimate');
+  setText($('.even-label',c),ask==null?'Needed to break even':`Needed to break even at ${cents(ask)}`);
+  setText($('.even',c),ask==null?'No price':(100*(ask+FEE*ask*(1-ask))).toFixed(1)+'%');
+  setText($('.cost',c),!r?'No limit yet':over?`Too expensive: over the ${r.max}¢ limit`:r.max?'No proven edge':`No proven edge. ${r.why}`);
 }
 const clock=left=>`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;
 function drawFrame(f){
@@ -228,7 +258,7 @@ function draw(){
   setText($('#spot'),spot?usd(spot):'–');
   const age=lastOdds?Math.round(now()-lastOdds):null;
   setText($('#status'),age==null?'Loading markets…':age<8?'Live from Polymarket, updating every 2 seconds':`Odds last updated ${age} seconds ago`);
-  const {starts:_,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one
+  const {starts:_,swing:__,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one, and a missing swing only hides the estimate
   setText($('#err'),e?`Can’t reach live data (${e}). Retrying. If this stays, open the file directly in your web browser.`:'');
 }
 // Each loop waits for its request before scheduling the next, backs off on errors, and rests while the tab is hidden.
@@ -248,6 +278,7 @@ addEventListener('visibilitychange',()=>{if(!document.hidden)Object.values(loops
 setInterval(draw,1000);
 loop('spot',2000,async()=>{spot=+(await get(SPOT)).price;lastSpot=now()});
 loop('starts',3000,startPrices);
+loop('swing',30000,readSwing);
 loop('results',60000,()=>each(results));
 loop('all',600000,()=>each(f=>list(f,true))).then(()=>{
   loop('current',30000,()=>each(f=>list(f,false)));
