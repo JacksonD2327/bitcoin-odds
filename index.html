@@ -36,8 +36,11 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 .check{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;min-height:86px}
 .check b{font-weight:600}.check .side{font-size:15px}.check .max{font-size:30px;font-weight:500;line-height:1;text-align:right}.check .max small{display:block;font-size:13px;font-weight:400;color:var(--dim);margin-top:4px}.check dl{grid-column:1/-1;margin:4px 0}.check .cost{font-size:14px;color:var(--dim);grid-column:1/-1}
 .check .cost.over{background:var(--ink);color:var(--bg);font-weight:600;padding:3px 8px;justify-self:start}
+.moving{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:12px}.moving>div{border-top:1px solid var(--line);padding-top:10px}
+.moving h3{margin:0 0 6px}.level{font-size:30px;font-weight:500;line-height:1.1}.moving dl{margin-top:8px}
+.move{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;font-size:15px;padding:7px 0;border-bottom:1px solid var(--line)}.move b{font-weight:600}
 .live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
-@media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.checks{grid-template-columns:minmax(0,1fr)}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
+@media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.checks{grid-template-columns:minmax(0,1fr)}.moving{grid-template-columns:minmax(0,1fr);gap:20px}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style></head><body>
 <div id="err" role="alert"></div>
@@ -46,11 +49,16 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 <div class="cap"><h2>Don’t overpay check</h2><p class="dim">The most to pay for the side that is ahead, per $1 payout. This is not a buy signal: no price here has been shown to make money. When the estimated chance and the market disagree, the market has usually been closer.</p>
 <div class="checks" id="checks"></div>
 <p class="dim">For DraftKings the limit is a rough guess, and its target can differ by a dollar or two. Go by the target in the app you are using.</p></div>
+<div class="cap"><h2>How much Bitcoin is moving</h2><p class="dim">This shows the size of moves, not which way the next one will go.</p>
+<div class="moving"><div><h3>Last 60 minutes</h3><div class="level" id="level">–</div>
+<dl><dt>Lowest to highest price</dt><dd id="range">–</dd><dt>A typical hour</dt><dd id="typical">–</dd></dl><p class="dim" id="after"></p></div>
+<div><h3>Big moves in the last 24 hours</h3><div id="moves"><p class="dim">Waiting for prices</p></div></div></div></div>
 <main id="main"></main>
 <footer><p class="dim">Odds are the midpoint of the best bid and ask on Polymarket’s order book. “Buy” prices are the current asks, in cents per $1 payout, before fees. When only one side of the book has orders, the odds show that side’s price. Markets settle on Chainlink’s 60-second average BTC/USD price, so Coinbase can differ slightly. A tie settles Up. Times are in your time zone.</p>
 <p class="dim" style="margin-top:12px">“Ahead by” compares Coinbase now with Coinbase’s own 60-second average at the start of the market, or with the posted price to beat if that average can’t be loaded. It can be off by a few dollars. Polymarket can post its price to beat up to about 5 minutes late, so until then the page shows Coinbase’s average as an estimate.</p>
 <p class="dim" style="margin-top:12px">The limits come from Bitcoin prices from July to December 2026, less the Polymarket US app fee and a 1¢ cushion. Only certain times were tested, so between two of them the page uses the earlier one, which gives the lower limit. Leads under about $10 or over about $100 have no tested limit. When Bitcoin is moving more than usual, pay less.</p>
-<p class="dim" style="margin-top:12px">“Estimated chance of winning” uses the lead, the time left and how much Bitcoin moved in the last hour. It was built on July to September 2026 prices. On October to December prices its average was usually within 2 points of the real result, for large leads too. It can still be wrong for any one market, and there is no estimate in the last minute. “Needed to break even” is the Polymarket price plus the Polymarket US app fee. The limit is for typical movement and does not adjust, so in quiet spells it can call a price too expensive even when the estimate is higher than break-even.</p></footer>
+<p class="dim" style="margin-top:12px">“Estimated chance of winning” uses the lead, the time left and how much Bitcoin moved in the last hour. It was built on July to September 2026 prices. On October to December prices its average was usually within 2 points of the real result, for large leads too. It can still be wrong for any one market, and there is no estimate in the last minute. “Needed to break even” is the Polymarket price plus the Polymarket US app fee. The limit is for typical movement and does not adjust, so in quiet spells it can call a price too expensive even when the estimate is higher than break-even.</p>
+<p class="dim" style="margin-top:12px">“How much Bitcoin is moving” compares the last 60 minutes on Coinbase with every hour from July 1 to December 26, 2026. Calm is the quietest quarter of those hours, busy is the top quarter and wild is the top 5%.</p></footer>
 <script>
 {
 const GAMMA='https://gamma-api.polymarket.com/events/keyset', PRICES='https://clob.polymarket.com/prices', SPOT='https://api.exchange.coinbase.com/products/BTC-USD/ticker';
@@ -68,6 +76,14 @@ const LEADS=[10,25,50,100], TESTED_AT=49300; // lead bands were set with Bitcoin
 const FIT={scale:1.117,tail:.0492}, MIN_LEFT=60; // no estimate in the last minute, when the closing average is already being set
 const FEE=.11; // Polymarket US app: fee per contract = FEE × price × (1 − price)
 const CANDLES='https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60';
+// Lowest-to-highest price over 60 minutes, as a share of the price, on Binance from July 1 to December 26, 2026.
+// Each level runs up to `below`: the smallest 25% of hours, the middle half, the next 20% and the top 5%.
+const TYPICAL=.00479, LEVELS=[
+  {name:'Calm',below:.0030,after:'After an hour this calm, the next hour has usually moved about half as much as a typical one.'},
+  {name:'Normal',below:.0077,after:'After a normal hour, the next hour has usually moved about as much as a typical one.'},
+  {name:'Busy',below:.0170,after:'After an hour this busy, the next hour has usually moved about 1.5 times as much as a typical one. A lead is less safe, so pay less.'},
+  {name:'Wild',below:Infinity,after:'After an hour this wild, the next hour has usually moved 2 to 3 times as much as a typical one. A lead is much less safe, so pay less.'}];
+const BIG=.005, MOVES=5; // a big move is 0.5% or more within 15 minutes; show this many
 const LAST=30, STALE=12; // seconds: no limit this close to the end; data older than this is not used in the check
 const TRADES='https://api.exchange.coinbase.com/products/BTC-USD/trades';
 const SHOWN=12, RESULTS=10, BATCH=100;
@@ -84,6 +100,7 @@ const pct=p=>p==null?'–':p>0&&p<.01?'<1%':p>.99&&p<1?'>99%':Math.round(p*100)+
 const pctDown=p=>p==null?'–':p>0&&p<.01?'>99%':p>.99&&p<1?'<1%':100-Math.round(p*100)+'%'; // always adds up to 100 with pct
 const markets=new Map(), quotes=new Map(); // slug -> market, Up token -> {bid,ask}
 const starts=new Map(); // window start -> Coinbase 60-second average just before it
+let range=null, moves=null, lastMoves=0;
 let swing=null, lastSwing=0; // how much Bitcoin has been moving: standard deviation of its log return over one second
 let spot=null, lastSpot=0, lastOdds=0;
 const problems={};
@@ -162,6 +179,34 @@ async function readSwing(){
   if(rows.length<61||rows[60][0]<t-180)throw Error('Coinbase price history is incomplete');
   const sq=rows.slice(1).map((c,i)=>Math.log(c[4]/rows[i][4])**2), mean=a=>a.reduce((x,y)=>x+y,0)/a.length/60;
   swing=Math.sqrt((mean(sq.slice(-15))+mean(sq))/2);lastSwing=now();
+  const hour=rows.slice(-60);range=Math.max(...hour.map(c=>c[2]))-Math.min(...hour.map(c=>c[1]));
+}
+// Largest 15-minute changes of the last 24 hours that don't overlap, newest first
+function bigMoves(rows){ // five-minute candles, oldest first
+  const all=[];
+  for(let i=3;i<rows.length;i++){const a=rows[i-3],b=rows[i];
+    if(b[0]-a[0]===900)all.push({from:a[0]+300,to:b[0]+300,change:b[4]-a[4],share:Math.abs(b[4]/a[4]-1)})}
+  const out=[];
+  for(const x of all.filter(x=>x.share>=BIG).sort((a,b)=>b.share-a.share))if(out.every(y=>x.to<=y.from||x.from>=y.to))out.push(x);
+  return out.sort((a,b)=>b.to-a.to);
+}
+async function readMoves(){
+  const t=Math.floor(now()/300)*300, iso=x=>new Date(x*1000).toISOString();
+  const rows=(await get(`${CANDLES.replace('=60','=300')}&start=${iso(t-86400-300)}&end=${iso(t)}`)).filter(c=>c[0]<t).sort((a,b)=>a[0]-b[0]);
+  if(rows.length<280)throw Error('Coinbase price history is incomplete');
+  moves=bigMoves(rows);lastMoves=now();
+}
+function drawMoving(){
+  const ok=range!=null&&spot&&now()-lastSwing<300, l=ok?LEVELS.find(l=>range/spot<l.below):null;
+  setText($('#level'),l?l.name:'–');setText($('#range'),ok?usd(range):'–');setText($('#typical'),spot?'About $'+Math.round(TYPICAL*spot/10)*10:'–');
+  setText($('#after'),l?l.after:'Waiting for prices');
+  const box=$('#moves'), fresh=moves&&now()-lastMoves<900, key=fresh?JSON.stringify(moves)+day(now()):'';
+  if(box.dataset.k===key)return;box.dataset.k=key;
+  if(!fresh)return box.replaceChildren(el('p','dim','Waiting for prices'));
+  const rows=moves.slice(0,MOVES).map(x=>{const e=el('div','move'), d=day(x.from)===day(now())?'':new Date(x.from*1000).toLocaleDateString([],{weekday:'short'})+' ';
+    e.append(el('span','',d+span(x.from,x.to)),el('b','',`${x.change>0?'Up':'Down'} $${Math.round(Math.abs(x.change))} (${(x.share*100).toFixed(1)}%)`));return e});
+  box.replaceChildren(...rows,el('p','dim',!moves.length?'None. A big move is 0.5% or more within 15 minutes.'
+    :moves.length>MOVES?`The newest ${MOVES} of ${moves.length}. A big move is 0.5% or more within 15 minutes.`:'A big move is 0.5% or more within 15 minutes.'));
 }
 function normal(x){ // share of a bell curve below x, for x ≥ 0 (Abramowitz and Stegun 26.2.17)
   const t=1/(1+.2316419*x);
@@ -254,11 +299,11 @@ function drawFrame(f){
   const b=$('button',s);b.hidden=all.length<=SHOWN;setText(b,f.open?'Show fewer':`Show all ${all.length}`);
 }
 function draw(){
-  FRAMES.forEach(drawFrame);
+  FRAMES.forEach(drawFrame);drawMoving();
   setText($('#spot'),spot?usd(spot):'–');
   const age=lastOdds?Math.round(now()-lastOdds):null;
   setText($('#status'),age==null?'Loading markets…':age<8?'Live from Polymarket, updating every 2 seconds':`Odds last updated ${age} seconds ago`);
-  const {starts:_,swing:__,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one, and a missing swing only hides the estimate
+  const {starts:_,swing:__,moves:___,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one, and missing price history only hides the estimate and the moves
   setText($('#err'),e?`Can’t reach live data (${e}). Retrying. If this stays, open the file directly in your web browser.`:'');
 }
 // Each loop waits for its request before scheduling the next, backs off on errors, and rests while the tab is hidden.
@@ -279,6 +324,7 @@ setInterval(draw,1000);
 loop('spot',2000,async()=>{spot=+(await get(SPOT)).price;lastSpot=now()});
 loop('starts',3000,startPrices);
 loop('swing',30000,readSwing);
+loop('moves',60000,readMoves);
 loop('results',60000,()=>each(results));
 loop('all',600000,()=>each(f=>list(f,true))).then(()=>{
   loop('current',30000,()=>each(f=>list(f,false)));
