@@ -14,7 +14,7 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:500;margin:0;lett
 h2{font-size:20px;font-weight:600;margin:0}h3{font-size:15px;font-weight:600;margin:28px 0 6px}
 p{margin:0}.dim{color:var(--dim);font-size:14px}.spot b{font-size:24px;font-weight:500}
 #err{background:var(--up);color:#0b0b0c;padding:12px 20px;font-weight:500}#err:empty{display:none}
-main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;padding-top:4px}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px;padding-top:4px}
 section{border-top:3px solid var(--ink);padding-top:12px}
 .top{display:flex;justify-content:space-between;align-items:baseline}.clock{font-size:20px;font-weight:500}
 .odds{display:flex;justify-content:space-between;align-items:end;margin-top:14px;line-height:1}
@@ -32,7 +32,7 @@ a.row:hover{background:var(--line)}.row .bar{height:10px}.row b{font-weight:600;
 button{font:500 15px Geist,system-ui,sans-serif;min-height:44px;width:100%;margin-top:12px;background:none;color:inherit;border:1px solid var(--ink);cursor:pointer}
 button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px solid var(--up);outline-offset:2px}
 .cap{max-width:1320px;margin:auto;padding:0 20px 20px}.cap .dim{margin-top:4px;max-width:75ch}
-.checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 36px;margin-top:12px}
+.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:12px}
 .check{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;min-height:86px}
 .check b{font-weight:600}.check .side{font-size:15px}.check .max{font-size:30px;font-weight:500;line-height:1;text-align:right}.check .max small{display:block;font-size:13px;font-weight:400;color:var(--dim);margin-top:4px}.check dl{grid-column:1/-1;margin:4px 0}.check .cost{font-size:14px;color:var(--dim);grid-column:1/-1}
 .check .cost.over{background:var(--ink);color:var(--bg);font-weight:600;padding:3px 8px;justify-self:start}
@@ -63,12 +63,10 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 {
 const GAMMA='https://gamma-api.polymarket.com/events/keyset', PRICES='https://clob.polymarket.com/prices', SPOT='https://api.exchange.coinbase.com/products/BTC-USD/ticker';
 const FRAMES=[
-  {key:'5m',name:'5 minutes',series:10684,sec:300},
   {key:'15m',name:'15 minutes',series:10192,sec:900},
   {key:'1h',name:'1 hour',series:10114,sec:3600}];
 // Most to pay, in cents, for the side ahead: [seconds left, lead $10–25, $25–50, $50–100]. Source: "The most to pay" in the test results.
 const LIMITS={
-  '5m':[[240,63,71,79],[180,68,79,87],[120,75,86,93],[60,89,96,98]],
   '15m':[[720,57,64,70],[480,61,69,79],[300,64,76,86],[120,78,89,96]],
   '1h':[[2700,52,58,63],[1800,55,60,71],[900,60,70,80],[300,68,82,92]]};
 const LEADS=[10,25,50,100], TESTED_AT=49300; // lead bands were set with Bitcoin near this price and scale with it
