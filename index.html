@@ -39,12 +39,17 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 .moving{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:12px}.moving>div{border-top:1px solid var(--line);padding-top:10px}
 .moving h3{margin:0 0 6px}.level{font-size:30px;font-weight:500;line-height:1.1}.moving dl{margin-top:8px}
 .move{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;font-size:15px;padding:7px 0;border-bottom:1px solid var(--line)}.move b{font-weight:600}
-.live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
+.results{padding-top:20px}#practice{max-width:760px}#practice .total+p+p{margin-top:8px}.results h3{margin:24px 0 6px}.total{font-size:30px;font-weight:500;line-height:1.1;margin-top:12px}
+.stand,.buy-row{display:grid;gap:2px 12px;border-bottom:1px solid var(--line);padding:8px 0;font-size:15px}
+.stand{grid-template-columns:minmax(0,1fr) 44px 48px 64px}.stand span:not(:first-child),.buy-row span:nth-child(even){text-align:right}.stand.head{min-height:0}
+.buy-row{grid-template-columns:minmax(0,1fr) auto}.buy-row b{font-weight:600}.buy-row .dim{font-size:14px}
+.pick{display:flex;gap:8px}.pick button{margin:0}.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.jump{color:inherit;font-size:15px}.live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
 @media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.checks{grid-template-columns:minmax(0,1fr)}.moving{grid-template-columns:minmax(0,1fr);gap:20px}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style></head><body>
 <div id="err" role="alert"></div>
-<header><div><h1>Bitcoin up or down odds</h1><p class="dim" id="status">Loading markets…</p></div>
+<header><div><h1>Bitcoin up or down odds</h1><p class="dim" id="status">Loading markets…</p><a class="jump" href="#results">See practice results</a></div>
 <p class="spot"><b id="spot">–</b><br><span class="dim">BTC-USD on Coinbase, for reference</span></p></header>
 <div class="cap"><h2>Don’t overpay check</h2><p class="dim">The most to pay for the side that is ahead, per $1 payout. This is not a buy signal: no price here has been shown to make money. When the estimated chance and the market disagree, the market has usually been closer.</p>
 <div class="checks" id="checks"></div>
@@ -54,6 +59,8 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 <dl><dt>Lowest to highest price</dt><dd id="range">–</dd><dt>A typical hour</dt><dd id="typical">–</dd></dl><p class="dim" id="after"></p></div>
 <div><h3>Big moves in the last 24 hours</h3><div id="moves"><p class="dim">Waiting for prices</p></div></div></div></div>
 <main id="main"></main>
+<div class="cap results" id="results"><h2>Practice results</h2><p class="dim">Practice only, no real money. Each buy is 1 contract of the side that is ahead, held to the end, at polymarket.com prices and after the Polymarket US app fee.</p>
+<div id="practice"><p class="dim">Loading results…</p></div></div>
 <footer><p class="dim">Odds are the midpoint of the best bid and ask on Polymarket’s order book. “Buy” prices are the current asks, in cents per $1 payout, before fees. When only one side of the book has orders, the odds show that side’s price. Markets settle on Chainlink’s 60-second average BTC/USD price, so Coinbase can differ slightly. A tie settles Up. Times are in your time zone.</p>
 <p class="dim" style="margin-top:12px">“Ahead by” compares Coinbase now with Coinbase’s own 60-second average at the start of the market, or with the posted price to beat if that average can’t be loaded. It can be off by a few dollars. Polymarket can post its price to beat up to about 5 minutes late, so until then the page shows Coinbase’s average as an estimate.</p>
 <p class="dim" style="margin-top:12px">The limits come from Bitcoin prices from July to December 2026, less the Polymarket US app fee and a 1¢ cushion. Only certain times were tested, so between two of them the page uses the earlier one, which gives the lower limit. Leads under about $10 or over about $100 have no tested limit. When Bitcoin is moving more than usual, pay less.</p>
@@ -82,6 +89,8 @@ const TYPICAL=.00479, LEVELS=[
   {name:'Busy',below:.0170,after:'After an hour this busy, the next hour has usually moved about 1.5 times as much as a typical one. A lead is less safe, so pay less.'},
   {name:'Wild',below:Infinity,after:'After an hour this wild, the next hour has usually moved 2 to 3 times as much as a typical one. A lead is much less safe, so pay less.'}];
 const BIG=.005, MOVES=5; // a big move is 0.5% or more within 15 minutes; show this many
+const PRACTICE='https://raw.githubusercontent.com/JacksonD2327/bitcoin-odds/practice-results/results.json'; // sent there after each hourly practice run
+const BUYS=10, MORE=50; // practice buys shown at first, and added per tap
 const LAST=30, STALE=12; // seconds: no limit this close to the end; data older than this is not used in the check
 const TRADES='https://api.exchange.coinbase.com/products/BTC-USD/trades';
 const SHOWN=12, RESULTS=10, BATCH=100;
@@ -206,6 +215,46 @@ function drawMoving(){
   box.replaceChildren(...rows,el('p','dim',!moves.length?'None. A big move is 0.5% or more within 15 minutes.'
     :moves.length>MOVES?`The newest ${MOVES} of ${moves.length}. A big move is 0.5% or more within 15 minutes.`:'A big move is 0.5% or more within 15 minutes.'));
 }
+let practice=null, practiceMarket='', practiceShown=BUYS;
+const signed=(n,unit)=>(n<0?'−':'+')+(unit==='$'?usd(Math.abs(n)):Math.abs(n).toFixed(1)+'¢');
+const share=(a,b)=>b?Math.round(100*a/b)+'%':'–';
+const minutes={'15m':15,'1h':60}, marketName={'15m':'15 minute','1h':'1 hour'};
+const ruleName=r=>`${marketName[r.market]}, ${r.left} min left${r.repeats?', only at 90¢ or more':''}`;
+function line(cls,...cells){const e=el('div',cls);e.append(...cells.map(c=>typeof c==='string'?el('span','',c):c));return e}
+function drawPractice(){
+  const d=practice, box=$('#practice'); if(!d)return;
+  const own=d.rules.filter(r=>!r.repeats), sum=k=>own.reduce((a,r)=>a+r[k],0), buys=sum('buys'), out=[];
+  const late=now()-d.updated>9000, when=new Date(d.updated*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+  out.push(el('div','total',`${signed(sum('profit'),'$')} on ${buys} buys`));
+  out.push(el('p','dim',`${sum('won')} won, ${buys-sum('won')} lost. Updated ${when}${late?', which is later than usual':'. New results arrive about once an hour'}.`));
+  const passed=d.rules.filter(r=>r.passed);
+  out.push(el('p','',passed.length?`Passed the bar for a proven edge: ${passed.map(ruleName).join('; ')}.`:'None of these has passed the bar for a proven edge, so a profit here could still be luck.'));
+  out.push(el('h3','','By market and time'),line('stand head','Buy the side ahead','Buys','Won','Profit each'));
+  for(const r of d.rules)out.push(line('stand',ruleName(r),String(r.buys),share(r.won,r.buys),r.buys?signed(100*r.profit/r.buys,'¢'):'–'));
+  out.push(el('p','dim','The 90¢ rows repeat buys from the rows above them, so they are not added to the total.'));
+  if(d.cashout.length){out.push(el('h3','','Cashing out early or holding, on the same buys'),line('stand head','Profit each','Buys','Held','Cashed out'));
+    for(const c of d.cashout)out.push(line('stand',ruleName(d.rules.find(r=>r.id===c.id)),String(c.buys),signed(c.hold,'¢'),signed(c.cash,'¢')))}
+  const k=d.streak;
+  out.push(el('h3','','1 hour streak test'),el('p','dim',`Buys against a streak of 6 or more. Longest streak in ${k.hours} hours: ${k.longest}. `+
+    (k.buys?`${k.buys} buys, ${k.wins} won: ${signed(k.flat_total,'$')} at 1 contract each, ${signed(k.double_total,'$')} when doubling.`:'No buys yet.')));
+  const list=d.buys.filter(b=>!practiceMarket||d.rules.find(r=>r.id===b[1]).market===practiceMarket);
+  out.push(el('h3','','Every practice buy, newest first'));
+  const pick=el('div','pick');
+  for(const [k,name] of [['','All'],['15m','15 minute'],['1h','1 hour']]){const b=el('button','',name);b.setAttribute('aria-pressed',practiceMarket===k);
+    b.onclick=()=>{practiceMarket=k;practiceShown=BUYS;drawPractice()};pick.append(b)}
+  out.push(pick);
+  for(const [start,id,side,paid,won,net] of list.slice(0,practiceShown)){
+    const r=d.rules.find(r=>r.id===id), date=new Date(start*1000).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+    out.push(line('buy-row',`${date}, ${span(start,start+60*minutes[r.market])}`,el('b','',`${won?'Won':'Lost'} ${signed(100*net,'¢')}`),
+      el('span','dim',`${marketName[r.market]}, ${r.left} min left`),el('span','dim',`${side} at ${cents(paid)}`)))}
+  if(list.length>practiceShown){const b=el('button','',`Show ${Math.min(MORE,list.length-practiceShown)} more of ${list.length}`);b.onclick=()=>{practiceShown+=MORE;drawPractice()};out.push(b)}
+  box.replaceChildren(...out);
+}
+async function readPractice(){
+  let d;
+  try{d=await get(PRACTICE)}catch(e){if(!practice)$('#practice').replaceChildren(el('p','dim','The practice results can’t be loaded right now. Retrying.'));throw e}
+  if(d.updated!==practice?.updated){practice=d;drawPractice()}
+}
 function normal(x){ // share of a bell curve below x, for x ≥ 0 (Abramowitz and Stegun 26.2.17)
   const t=1/(1+.2316419*x);
   return 1-Math.exp(-x*x/2)/Math.sqrt(2*Math.PI)*t*(.31938153+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
@@ -301,7 +350,7 @@ function draw(){
   setText($('#spot'),spot?usd(spot):'–');
   const age=lastOdds?Math.round(now()-lastOdds):null;
   setText($('#status'),age==null?'Loading markets…':age<8?'Live from Polymarket, updating every 2 seconds':`Odds last updated ${age} seconds ago`);
-  const {starts:_,swing:__,moves:___,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one, and missing price history only hides the estimate and the moves
+  const {starts:_,swing:__,moves:___,practice:____,...shownProblems}=problems, e=Object.values(shownProblems)[0]; // a missing start price falls back to the posted one, and missing price history only hides the estimate and the moves; practice results show their own age
   setText($('#err'),e?`Can’t reach live data (${e}). Retrying. If this stays, open the file directly in your web browser.`:'');
 }
 // Each loop waits for its request before scheduling the next, backs off on errors, and rests while the tab is hidden.
@@ -323,6 +372,7 @@ loop('spot',2000,async()=>{spot=+(await get(SPOT)).price;lastSpot=now()});
 loop('starts',3000,startPrices);
 loop('swing',30000,readSwing);
 loop('moves',60000,readMoves);
+loop('practice',300000,readPractice);
 loop('results',60000,()=>each(results));
 loop('all',600000,()=>each(f=>list(f,true))).then(()=>{
   loop('current',30000,()=>each(f=>list(f,false)));
