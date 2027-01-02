@@ -42,7 +42,7 @@ button:hover{background:var(--ink);color:var(--bg)}:focus-visible{outline:3px so
 .results{padding-top:20px}#practice{max-width:760px}#practice .total+p+p{margin-top:8px}.results h3{margin:24px 0 6px}.total{font-size:30px;font-weight:500;line-height:1.1;margin-top:12px}
 .stand,.buy-row{display:grid;gap:2px 12px;border-bottom:1px solid var(--line);padding:8px 0;font-size:15px}
 .stand{grid-template-columns:minmax(0,1fr) 44px 48px 64px}.stand span:not(:first-child),.buy-row span:nth-child(even){text-align:right}.stand.head{min-height:0}
-.buy-row{grid-template-columns:minmax(0,1fr) auto}.buy-row b{font-weight:600}.buy-row .dim{font-size:14px}
+.buy-row{grid-template-columns:minmax(0,1fr) auto}.buy-row b{font-weight:600;text-align:right}.buy-row .dim{font-size:14px}
 .pick{display:flex;gap:8px}.pick button{margin:0}.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .jump{color:inherit;font-size:15px}.live a{color:inherit}footer{border-top:1px solid var(--line);margin-top:20px}footer p{max-width:75ch}
 @media(max-width:1080px){main{grid-template-columns:minmax(0,1fr)}.checks{grid-template-columns:minmax(0,1fr)}.moving{grid-template-columns:minmax(0,1fr);gap:20px}.odds strong{font-size:72px}.odds div:last-child strong{font-size:44px}}
@@ -219,7 +219,7 @@ let practice=null, practiceMarket='', practiceShown=BUYS;
 const signed=(n,unit)=>(n<0?'−':'+')+(unit==='$'?usd(Math.abs(n)):Math.abs(n).toFixed(1)+'¢');
 const share=(a,b)=>b?Math.round(100*a/b)+'%':'–';
 const minutes={'15m':15,'1h':60}, marketName={'15m':'15 minute','1h':'1 hour'};
-const ruleName=r=>`${marketName[r.market]}, ${r.left} min left${r.repeats?', only at 90¢ or more':''}`;
+const ruleName=r=>`${marketName[r.market]}, ${r.left} min left${r.floor||r.repeats?`, only at ${r.floor??90}¢ or more`:''}`;
 function line(cls,...cells){const e=el('div',cls);e.append(...cells.map(c=>typeof c==='string'?el('span','',c):c));return e}
 function drawPractice(){
   const d=practice, box=$('#practice'); if(!d)return;
@@ -227,16 +227,20 @@ function drawPractice(){
   const late=now()-d.updated>9000, when=new Date(d.updated*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
   out.push(el('div','total',`${signed(sum('profit'),'$')} on ${buys} buys`));
   out.push(el('p','dim',`${sum('won')} won, ${buys-sum('won')} lost. Updated ${when}${late?', which is later than usual':'. New results arrive about once an hour'}.`));
-  const passed=d.rules.filter(r=>r.passed);
+  const sixty=(d.sixty?.rules??[]).map(r=>({...d.rules.find(x=>x.id===r.base),...r,floor:60})), passed=[...d.rules,...sixty].filter(r=>r.passed);
   out.push(el('p','',passed.length?`Passed the bar for a proven edge: ${passed.map(ruleName).join('; ')}.`:'None of these has passed the bar for a proven edge, so a profit here could still be luck.'));
   out.push(el('h3','','By market and time'),line('stand head','Buy the side ahead','Buys','Won','Profit each'));
   for(const r of d.rules)out.push(line('stand',ruleName(r),String(r.buys),share(r.won,r.buys),r.buys?signed(100*r.profit/r.buys,'¢'):'–'));
   out.push(el('p','dim','The 90¢ rows repeat buys from the rows above them, so they are not added to the total.'));
+  if(sixty.length){const total=k=>sixty.reduce((a,r)=>a+r[k],0), skipped=total('skipped'), gain=total('skipped_profit'), from=new Date(d.sixty.start*1000).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    out.push(el('h3','','Buying only when the price is 60¢ or more'),line('stand head','Buy the side ahead','Buys','Won','Profit each'));
+    for(const r of sixty)out.push(line('stand',`${marketName[r.market]}, ${r.left} min left`,String(r.buys),share(r.won,r.buys),r.buys?signed(100*r.profit/r.buys,'¢'):'–'));
+    out.push(el('p','dim',`Counts markets from ${from}. ${skipped?`It skipped ${skipped} cheaper ${skipped===1?'buy':'buys'}, which would have ${gain<0?'lost':'made'} ${usd(Math.abs(gain))} in total. `:''}These buys are also in the table above, so they are not added to the total.`))}
   if(d.cashout.length){out.push(el('h3','','Cashing out early or holding, on the same buys'),line('stand head','Profit each','Buys','Held','Cashed out'));
     for(const c of d.cashout)out.push(line('stand',ruleName(d.rules.find(r=>r.id===c.id)),String(c.buys),signed(c.hold,'¢'),signed(c.cash,'¢')))}
   const k=d.streak;
   out.push(el('h3','','1 hour streak test'),el('p','dim',`Buys against a streak of 6 or more. Longest streak in ${k.hours} hours: ${k.longest}. `+
-    (k.buys?`${k.buys} buys, ${k.wins} won: ${signed(k.flat_total,'$')} at 1 contract each, ${signed(k.double_total,'$')} when doubling.`:'No buys yet.')));
+    (k.buys?`${k.buys} ${k.buys===1?'buy':'buys'}, ${k.wins} won: ${signed(k.flat_total,'$')} at 1 contract each, ${signed(k.double_total,'$')} when doubling.`:'No buys yet.')));
   const list=d.buys.filter(b=>!practiceMarket||d.rules.find(r=>r.id===b[1]).market===practiceMarket);
   out.push(el('h3','','Every practice buy, newest first'));
   const pick=el('div','pick');
